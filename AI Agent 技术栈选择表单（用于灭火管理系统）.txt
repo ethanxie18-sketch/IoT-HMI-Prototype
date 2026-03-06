@@ -1,0 +1,227 @@
+ AI Agent 技术栈选择表单（用于灭火管理系统）
+
+  1. 项目概况
+
+  - 项目类型：Web 管理系统（前端 + 后端 + 数据库）
+  - 目标用途：接收 MCU JSON、清洗规范化存储、前端实时渲染与交互
+  - 已有前端基础：当前目录中的前端（保留样式与结构）
+
+  2. 后端技术栈
+
+  - 后端语言：TypeScript
+  - 后端框架：NestJS
+  - Web API 风格：
+REST：用于配置/查询（设备列表、阈值配置、用户管理、历史查询）
+
+WebSocket：用于实时推送（看板实时刷新）
+
+MQTT Gateway：后端订阅/发布 MQTT，作为设备数据入口与下行指令出口
+  - 数据处理要求：
+统一时间戳：服务器落库时补 server_ts，区分设备时间与服务器时间
+
+去重/乱序处理：同一设备同一 seq 或同一时间窗重复包丢弃；允许乱序但按 ts 排序写入
+
+限流与采样：比如 UI 只需要 1–5Hz 刷新，设备可以 10–50Hz 上报但后端做降采样
+
+告警规则引擎（轻量版）：阈值、持续时间（例如温度>120℃持续5s才报警）、解除条件
+
+下行命令闭环：发命令 → MCU ACK → 前端显示成功/失败/超时
+
+
+
+ - 数据清洗规则：
+字段标准化：统一命名与单位（例：temp_c, rpm, pressure_kpa, alarm_code）
+
+类型校验：数值字段必须是 number；缺字段补默认或丢弃该条
+
+异常值处理：
+
+物理范围过滤（例：温度 < -40 或 > 300 直接丢弃/标记 bad）
+
+跳变过滤（例：1 秒内温度跳变 > 30℃ 标记为 spike，可选择不展示或平滑）
+
+平滑策略（可选）：移动平均/中值滤波（只对展示层，不要覆盖原始数据）
+  - 数据接收协议（来自 MCU）：优先 MQTT（次选 HTTP）
+  - 是否需要鉴权：UI 不鉴权、设备不用 key
+  - 是否需要角色权限管理：否
+  - 计划部署环境：Docker
+
+  3. 数据库
+
+  - 数据库类型：MySQL 
+  - 数据模型偏好：关系型（为主）
+  - 是否需要时序数据优化：是
+  - 是否需要历史数据归档策略：是 
+  - 预估数据量与增长速度：
+预估数据量与增长速度：
+
+设备：1 台
+
+点位：10–30 个
+
+落库频率：每点 1条/10秒
+
+增长：约 几千到几万条/天
+
+  4. 实时通信
+
+  - 实时推送方案：WebSocket
+  - 实时更新频率（传感器数据）：
+前端展示：1–2 Hz（每秒 1～2 次刷新，视觉已经很实时）
+
+后端采集：可以更高（例如 5–10 Hz），但推到前端时做节流/采样
+  - 是否需要断线重连：是
+  - 是否需要消息队列：否
+
+  5. 前端技术栈
+
+  - 前端框架：React （Vite 构建）
+  - UI 组件库：Radix UI 组件集
+  - 图表库：Recharts
+  - 是否需要移动端适配：否
+
+  6. 功能模块
+
+  - 实时参数展示：温度 / 湿度 / 感光度 / 烟雾浓度 / 系统状态
+  - 折线图展示：是（温度 / 湿度 / 烟雾浓度）
+  - 交互控制：
+      - 关闭报警
+      - 启动灭火装置
+      - 其他控制指令：（后期会添加）
+  - 是否需要操作日志：是 （时间、操作者(可先写admin)、动作、结果、备注）
+  - 是否需要告警记录与规则配置：
+规则配置先做最基础的：阈值 + 持续时间（可选） + 恢复阈值（可选）
+告警记录：至少能看到 发生时间、指标、当前值、级别、状态(未确认/已确认/已恢复)
+
+  7. 安全与稳定性
+
+  - 是否需要操作确认弹窗：是
+只对“有副作用”的操作弹，如：播放声音 / 复位 / 清报警 / 修改阈值 / 切换模式。
+纯浏览/切页不弹。
+  - 是否需要审计日志：否
+  - 是否需要异常告警通知：无
+  - 是否需要权限分级：否
+
+  8. 交付要求
+
+  - 是否需要生成数据库表结构：是 （只给最小表（设备/遥测/告警/操作日志/规则）就够，方便一键初始化）
+  - 是否需要接口文档：Swagger
+  - 是否需要 Docker 化：是
+  - 是否需要部署脚本：是（简化，给一个 start.bat / start.ps1 或 make up 这种“单命令启动”，别做复杂运维。）
+
+  9. 代码风格与约束
+
+  - 代码语言偏好：TypeScript
+  - 风格偏好：工程化（但不过度复杂，可读、可维护、模块清晰（设备接入/数据处理/告警/接口分层））
+  - 是否需要注释：是 （为什么这么做/协议字段/异常处理/边界条件等）
+  - 是否遵循已有目录结构：是 ，完整项目结构如下：
+iot-hmi-prototype/                           # 仓库根目录（样机一体化）
+├─ README.md                                 # 项目说明：启动方式、端口、数据流、演示步骤
+├─ .gitignore
+├─ docker-compose.yml                        # 一键启动：mysql + mqtt + backend (+ 可选 nodered)
+├─ .env.example                              # 环境变量模板（不放真实密码）
+├─ scripts/
+│  ├─ dev-up.ps1                             # Windows：一键启动开发环境（docker compose up）
+│  ├─ dev-up.bat                             # Windows：同上（bat 版本）
+│  ├─ dev-down.ps1                           # 停止并清理容器
+│  ├─ init-db.sql                            # 样机最小表结构初始化（可被 MySQL 容器执行）
+│  └─ seed-demo.sql                          # 可选：演示用假数据/告警规则种子
+│
+├─ infra/
+│  ├─ mosquitto/
+│  │  ├─ mosquitto.conf                      # MQTT broker 配置（样机可不开鉴权）
+│  │  └─ data/                               # broker 持久化（可选）
+│  ├─ nodered/                               # 可选：Node-RED 做协议桥接/快速接入
+│  │  └─ flows.json                          # 你的演示流程（Modbus/HTTP->MQTT）
+│  └─ mysql/
+│     └─ conf.d/                             # MySQL 自定义配置（可选）
+│
+├─ packages/
+│  └─ shared/
+│     ├─ src/
+│     │  ├─ types/                           # 前后端共享 TS 类型（Telemetry/Alarm/Command）
+│     │  │  ├─ telemetry.ts
+│     │  │  ├─ alarm.ts
+│     │  │  └─ command.ts
+│     │  └─ constants/                       # 共享常量（topic 命名、状态枚举等）
+│     ├─ package.json
+│     └─ tsconfig.json
+│
+└─ apps/
+   ├─ frontend/                              # 你的 React 18 + TS + Vite 前端（大屏看板）
+   │  ├─ index.html
+   │  ├─ package.json
+   │  ├─ vite.config.ts
+   │  └─ src/
+   │     ├─ main.tsx
+   │     ├─ App.tsx
+   │     ├─ index.css
+   │     ├─ styles/
+   │     │  └─ globals.css                   # 全局样式（大屏主题、字体、暗色背景等）
+   │     ├─ components/                      # 你已有的组件目录（保持不动）
+   │     │  ├─ figma/                        # Figma 导出的组件（如果有）
+   │     │  ├─ ui/                           # 通用 UI 小组件（按钮/卡片等）
+   │     │  ├─ Header.tsx
+   │     │  ├─ MetricsCards.tsx              # ★实时指标卡（温度/湿度/感光/烟雾/状态）
+   │     │  ├─ TimeSeriesChart.tsx           # ★折线图（温度/湿度/烟雾）
+   │     │  └─ DataTable.tsx                 # ★表格（告警列表/操作日志）
+   │     ├─ api/                             # ★前端调用后端统一入口（别散落在组件里）
+   │     │  ├─ http.ts                       # fetch/axios 封装：baseURL、超时、错误处理
+   │     │  ├─ telemetry.ts                  # REST：历史曲线/当前快照
+   │     │  ├─ alarm.ts                      # REST：告警列表/确认/规则配置
+   │     │  └─ ws.ts                         # WebSocket 连接封装（断线重连/心跳）
+   │     ├─ hooks/
+   │     │  ├─ useTelemetryStream.ts         # ★订阅实时数据：节流到 1~2Hz 给 UI
+   │     │  ├─ useReconnectWebSocket.ts      # ★统一断线重连策略（样机也建议做）
+   │     │  └─ useAlarmStream.ts             # 可选：告警实时流
+   │     ├─ types/
+   │     │  ├─ telemetry.ts                  # 前端本地类型（或直接引用 packages/shared）
+   │     │  └─ alarm.ts
+   │     └─ utils/
+   │        ├─ normalize.ts                  # ★字段标准化/单位转换/异常值过滤（展示层）
+   │        └─ throttle.ts                   # 节流工具（避免高频刷新卡顿）
+   │
+   └─ backend/                               # 后端：NestJS + MQTT Gateway + WebSocket 推送
+      ├─ package.json
+      ├─ tsconfig.json
+      ├─ nest-cli.json
+      ├─ Dockerfile                          # 后端容器化（配合 docker-compose）
+      └─ src/
+         ├─ main.ts                          # 启动入口：端口、全局校验、swagger
+         ├─ app.module.ts
+         ├─ config/
+         │  ├─ env.validation.ts             # ★环境变量校验（避免缺配置启动就炸）
+         │  └─ index.ts
+         ├─ common/
+         │  ├─ dto/                          # DTO：请求参数校验（避免脏数据进系统）
+         │  ├─ filters/                      # 全局异常处理（统一返回格式）
+         │  ├─ interceptors/                 # 响应包装/日志（样机简化即可）
+         │  └─ utils/
+         ├─ modules/
+         │  ├─ health/
+         │  │  └─ health.controller.ts       # /health：部署自检
+         │  ├─ telemetry/
+         │  │  ├─ telemetry.controller.ts    # REST：/telemetry/snapshot /telemetry/history
+         │  │  ├─ telemetry.service.ts       # ★实时缓存 + 节流 + 写库（样机低频）
+         │  │  ├─ telemetry.gateway.ts       # ★WebSocket：向前端推实时数据
+         │  │  └─ telemetry.types.ts
+         │  ├─ alarm/
+         │  │  ├─ alarm.controller.ts        # REST：告警列表/确认/规则
+         │  │  ├─ alarm.service.ts           # ★阈值规则、状态机、记录
+         │  │  └─ alarm.types.ts
+         │  ├─ command/
+         │  │  ├─ command.controller.ts      # REST：前端按钮->下发命令（如播放声音）
+         │  │  └─ command.service.ts         # ★命令下发/超时/ACK（样机可先简化）
+         │  ├─ mqtt/
+         │  │  ├─ mqtt.module.ts
+         │  │  ├─ mqtt.service.ts            # ★订阅 telemetry topic、发布 command topic
+         │  │  └─ mqtt.topics.ts             # topic 命名规范（device/+/telemetry 等）
+         │  ├─ log/
+         │  │  ├─ op-log.controller.ts       # 操作日志查询（样机：关键按钮即可）
+         │  │  └─ op-log.service.ts
+         │  └─ db/
+         │     ├─ prisma/ (可选)             # 如果你用 Prisma（不想用就删）
+         │     ├─ entities/                  # ORM 实体（TypeORM/Prisma 二选一）
+         │     └─ migrations/                # 表结构迁移（样机可先用 init-db.sql）
+         └─ swagger/
+            └─ swagger.setup.ts              # ★Swagger 配置：自动生成接口文档
